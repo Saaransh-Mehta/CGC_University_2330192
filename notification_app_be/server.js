@@ -78,6 +78,19 @@ app.post('/auth', async (req, res) => {
     if (req.body && req.body.clientSecret) tokenStore.clientSecret = req.body.clientSecret;
 
     const target = 'http://4.224.186.213/evaluation-service/auth';
+    // Basic validation to help surface schema mismatches early
+    const required = ['email','name','rollNo','accessCode','clientID','clientSecret'];
+    const missing = required.filter(k => !req.body || req.body[k] === undefined || req.body[k] === '');
+    if (missing.length) {
+      return res.status(400).json({ message: 'missing_fields', missing });
+    }
+
+    // Masked debug log (do not print clientSecret)
+    try {
+      const masked = { ...req.body, clientSecret: req.body.clientSecret ? '***REDACTED***' : undefined };
+      console.log('[auth] forwarding auth request', JSON.stringify(masked));
+    } catch (e) {}
+
     const resp = await forwardPost(target, req.body);
 
     if (resp && resp.body && resp.body.access_token) {
