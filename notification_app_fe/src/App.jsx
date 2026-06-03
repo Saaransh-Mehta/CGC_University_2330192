@@ -57,8 +57,7 @@ export default function App() {
       if (notifOpts.limit) qp.set('limit', notifOpts.limit);
       if (notifOpts.page) qp.set('page', notifOpts.page);
       if (notifOpts.notification_type) qp.set('notification_type', notifOpts.notification_type);
-      const res = await fetch('/notifications?' + qp.toString());
-      const j = await res.json();
+      const j = await safeFetch('/notifications?' + qp.toString());
       // evaluator returns { notifications: [...] }
       const list = Array.isArray(j.notifications) ? j.notifications : (Array.isArray(j) ? j : []);
       // attach local read flags from storage
@@ -71,12 +70,23 @@ export default function App() {
   }
 
   // poll /status every 5 seconds to auto-fill and show token presence
+  // safe fetch that returns parsed JSON when possible, otherwise returns text
+  async function safeFetch(url, opts) {
+    const res = await fetch(url, opts);
+    const ct = res.headers.get('content-type') || '';
+    const text = await res.text();
+    if (ct.includes('application/json')) {
+      try { return JSON.parse(text); } catch (e) { return text; }
+    }
+    // not JSON -- return raw text so UI can show helpful error HTML/text
+    return text;
+  }
+
   useEffect(() => {
     let mounted = true
     async function fetchStatus() {
       try {
-        const res = await fetch('/status')
-        const j = await res.json()
+        const j = await safeFetch('/status')
         if (!mounted) return
         setStatus(j)
         // auto-fill clientID if returned
@@ -95,10 +105,13 @@ export default function App() {
     let mounted = true
     async function fetchLogs() {
       try {
-        const res = await fetch('/logs-history')
-        const j = await res.json()
+        const j = await safeFetch('/logs-history')
         if (!mounted) return
-        setLogs(j)
+        // ensure logs is an array for safe rendering
+        if (Array.isArray(j)) setLogs(j)
+        else if (j && Array.isArray(j.logs)) setLogs(j.logs)
+        else if (j && Array.isArray(j.history)) setLogs(j.history)
+        else setLogs([])
       } catch (e) {}
     }
     fetchLogs()
@@ -107,8 +120,8 @@ export default function App() {
   }, [])
 
   async function post(path, body) {
-    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    try { return await res.json() } catch { return null }
+    const resText = await safeFetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return resText;
   }
 
   const submitRegister = async (e) => {
@@ -209,8 +222,8 @@ export default function App() {
           <Grid item xs={12}>
             <Typography variant="h6">Recent Logs (latest first)</Typography>
             <Paper sx={{ p:2, mt:1, maxHeight: 300, overflow: 'auto' }}>
-              {logs.length === 0 ? <Typography color="text.secondary">No logs yet</Typography> : (
-                logs.map((l, i) => (
+              {(Array.isArray(logs) && logs.length === 0) ? <Typography color="text.secondary">No logs yet</Typography> : (
+                (Array.isArray(logs) ? logs : []).map((l, i) => (
                   <Box key={i} sx={{ mb:1, borderBottom: '1px solid #eee', pb:1 }}>
                     <Typography variant="caption">{new Date(l.ts).toLocaleString()} • status: {l.statusCode}</Typography>
                     <Typography sx={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>{JSON.stringify(l.payload)}</Typography>
